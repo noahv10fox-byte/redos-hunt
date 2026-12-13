@@ -28,7 +28,7 @@ JSON_KEYS = [
 
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["--version"]) == 0
-    assert "redos-hunt 0.2.0" in capsys.readouterr().out
+    assert "redos-hunt 0.3.0" in capsys.readouterr().out
 
 
 def test_no_subcommand_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
@@ -72,7 +72,7 @@ def test_json_output_is_stable(capsys: pytest.CaptureFixture[str]) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert list(payload) == JSON_KEYS
     assert payload["tool"] == "redos-hunt"
-    assert payload["version"] == "0.2.0"
+    assert payload["version"] == "0.3.0"
     assert payload["only_static"] is True
     assert payload["files_scanned"] == 18
     assert payload["summary"] == {
@@ -234,7 +234,7 @@ def test_sarif_output_is_valid(capsys: pytest.CaptureFixture[str]) -> None:
     (run,) = log["runs"]
     driver = run["tool"]["driver"]
     assert driver["name"] == "redos-hunt"
-    assert driver["version"] == "0.2.0"
+    assert driver["version"] == "0.3.0"
     assert driver["informationUri"].endswith("redos-hunt")
     rule_ids = [rule["id"] for rule in driver["rules"]]
     assert "backreference_in_loop" in rule_ids
@@ -287,18 +287,14 @@ def test_unsupported_constructs_are_reported(
     (tmp_path / "lookbehind.py").write_text(
         'import re\nQ = re.compile(r"(?<=a)(a+)+b")\n', encoding="utf-8"
     )
-    (tmp_path / "named.py").write_text(
-        'import re\nR = re.compile(r"(?P<x>a+)+(?P=x)*")\n', encoding="utf-8"
-    )
     (tmp_path / "props.txt").write_text("\\p{L}+\n", encoding="utf-8")
     assert cli.main(["scan", str(tmp_path), "--only-static", "--format", "json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["findings"] == []
-    assert payload["summary"] == {"total": 0, "suspicious": 0, "confirmed": 0, "skipped": 4}
+    assert payload["summary"] == {"total": 0, "suspicious": 0, "confirmed": 0, "skipped": 3}
     assert [(item["file"], item["line"], item["reason"]) for item in payload["skipped"]] == [
         ("flags.py", 2, "unsupported construct: inline flags"),
         ("lookbehind.py", 2, "unsupported construct: lookbehind"),
-        ("named.py", 2, "unsupported construct: named group"),
         ("props.txt", 1, "unsupported construct: unicode property"),
     ]
 
@@ -333,5 +329,14 @@ def test_module_entry_point() -> None:
         check=False,
     )
     assert completed.returncode == 0
-    assert "redos-hunt 0.2.0" in completed.stdout
+    assert "redos-hunt 0.3.0" in completed.stdout
     assert completed.stderr == ""
+
+
+def test_named_group_pattern_is_scanned(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    code = 'import re\nP = re.compile(r"(?P<x>a+)+b")\n'
+    (tmp_path / "named.py").write_text(code, encoding="utf-8")
+    assert cli.main(["scan", str(tmp_path)]) == 1
+    output = capsys.readouterr().out
+    assert "named.py:2: confirmed [high] nested_quantifier" in output
+    assert "timing:" in output

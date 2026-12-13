@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.0] - 2026-12-13
+
+### Added
+
+- Named capture groups (`(?P<name>...)`, `(?<name>...)`) are now analysed instead of skipped.
+
 ## [v0.2.0] - 2026-12-13
 
 ### Added

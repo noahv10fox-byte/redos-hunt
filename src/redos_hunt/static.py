@@ -107,7 +107,6 @@ MIN_COMMON_PREFIX: Final = 2
 # scanner reports them as skipped instead of guessing, and never probes them.
 UNSUPPORTED_CONSTRUCTS: Final = (
     (re.compile(r"\(\?<[=!]"), "lookbehind"),
-    (re.compile(r"\(\?P?<[A-Za-z_]"), "named group"),
     (re.compile(r"\\[pP]\{"), "unicode property"),
     (re.compile(r"\(\?>"), "atomic group"),
     (re.compile(r"\(\?[aiLmsux-]+[:)]"), "inline flags"),

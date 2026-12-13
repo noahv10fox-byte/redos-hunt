@@ -166,8 +166,6 @@ def test_single_character_prefix_stays_generic() -> None:
     [
         (r"(?<=a)b", "lookbehind"),
         (r"(?<!a)b", "lookbehind"),
-        (r"(?P<word>a)", "named group"),
-        (r"(?<word>a)", "named group"),
         (r"\p{L}+", "unicode property"),
         (r"(?i)abc", "inline flags"),
         (r"(?i:abc)", "inline flags"),
@@ -178,3 +176,10 @@ def test_single_character_prefix_stays_generic() -> None:
 )
 def test_unsupported_construct(pattern: str, construct: str | None) -> None:
     assert static.unsupported_construct(pattern) == construct
+
+
+def test_named_group_pattern_is_analyzed() -> None:
+    assert [finding.reason for finding in static.analyze(r"(?P<x>a+)+")] == [
+        static.NESTED_QUANTIFIER,
+    ]
+    assert static.unsupported_construct(r"(?P<x>a+)+") is None
