@@ -17,12 +17,25 @@ CASES: list[tuple[str, list[str]]] = [
     (r"^(\w+\s?)*$", [static.REPEATED_SEQUENCE_QUANTIFIER]),
     ("(a+b+)+", [static.REPEATED_SEQUENCE_QUANTIFIER]),
     ("(.*a)+", [static.REPEATED_SEQUENCE_QUANTIFIER, static.DOT_STAR_BACKTRACKING]),
+    # nested bounded quantifier
+    (r"(a{0,5}){0,5}", [static.NESTED_BOUNDED_QUANTIFIER]),
+    (r"(?:a{1,5})+", [static.NESTED_BOUNDED_QUANTIFIER]),
+    # common prefix alternation
+    (r"(foo|foobar)+", [static.COMMON_PREFIX_ALTERNATION]),
+    (r"(?:get|getValue)+", [static.COMMON_PREFIX_ALTERNATION]),
+    # backreference inside a loop
+    (r"(\w+)\1+", [static.BACKREFERENCE_IN_LOOP]),
+    (r"(a\1)+", [static.BACKREFERENCE_IN_LOOP]),
     # overlapping alternation
     ("(a|aa)+", [static.OVERLAPPING_ALTERNATION]),
     ("(a|a)+", [static.OVERLAPPING_ALTERNATION]),
     (
         r"(?:\d+|[0-9]{2})+",
-        [static.REPEATED_SEQUENCE_QUANTIFIER, static.OVERLAPPING_ALTERNATION],
+        [
+            static.REPEATED_SEQUENCE_QUANTIFIER,
+            static.NESTED_BOUNDED_QUANTIFIER,
+            static.OVERLAPPING_ALTERNATION,
+        ],
     ),
     # dot star backtracking
     (r"^.*=.*$", [static.DOT_STAR_BACKTRACKING]),
@@ -38,6 +51,11 @@ CASES: list[tuple[str, list[str]]] = [
     (r"^(?:ab)+$", []),
     (r"^(?:ab|cd)+$", []),
     ("a{2,10}", []),
+    # safe counterparts of the new rules
+    (r"^a{0,5}b{0,5}$", []),
+    (r"^(a+)(b+)$", []),
+    (r"^(?:foobar|foo)$", []),
+    (r"^(\w+)\1$", []),
 ]
 
 
@@ -121,3 +139,38 @@ def test_reason_metadata_is_complete() -> None:
     for reason in static.REASON_ORDER:
         assert reason in static.SEVERITY
         assert reason in static.WHY
+
+
+def test_bounded_nesting_has_medium_severity() -> None:
+    (finding,) = static.analyze(r"(a{0,5}){0,5}")
+    assert finding.severity == "medium"
+    assert "bounded" in finding.message
+
+
+def test_common_prefix_beats_generic_overlap() -> None:
+    reasons = [item.reason for item in static.analyze(r"(foo|foobar)+")]
+    assert reasons == [static.COMMON_PREFIX_ALTERNATION]
+
+
+def test_single_character_prefix_stays_generic() -> None:
+    reasons = [item.reason for item in static.analyze(r"(a|aa)+")]
+    assert reasons == [static.OVERLAPPING_ALTERNATION]
+
+
+@pytest.mark.parametrize(
+    ("pattern", "construct"),
+    [
+        (r"(?<=a)b", "lookbehind"),
+        (r"(?<!a)b", "lookbehind"),
+        (r"(?P<word>a)", "named group"),
+        (r"(?<word>a)", "named group"),
+        (r"\p{L}+", "unicode property"),
+        (r"(?i)abc", "inline flags"),
+        (r"(?i:abc)", "inline flags"),
+        (r"(?>a+)", "atomic group"),
+        (r"^(a+)+$", None),
+        (r"(?=a)b", None),
+    ],
+)
+def test_unsupported_construct(pattern: str, construct: str | None) -> None:
+    assert static.unsupported_construct(pattern) == construct

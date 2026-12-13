@@ -38,10 +38,12 @@ class Hit:
 
 @dataclass(frozen=True)
 class Skipped:
-    """A file that was not scanned, and why."""
+    """A file or a pattern that was not checked, and why."""
 
     file: str
     reason: str
+    line: int | None = None
+    pattern: str | None = None
 
 
 @dataclass
@@ -114,6 +116,7 @@ def scan_target(
     report = ScanReport(root=target, only_static=only_static)
     cache: dict[tuple[str, str], TimingResult] = {}
     seen: set[tuple[str, int, str, str]] = set()
+    seen_skips: set[tuple[str, int, str]] = set()
 
     for candidate in candidates:
         name = _display(candidate, base)
@@ -127,6 +130,20 @@ def scan_target(
         text = raw.decode("utf-8", errors="replace")
         report.files_scanned += 1
         for extracted in extract_text(text, candidate.suffix):
+            construct = static.unsupported_construct(extracted.pattern)
+            if construct is not None:
+                skip_key = (name, extracted.line, extracted.pattern)
+                if skip_key not in seen_skips:
+                    seen_skips.add(skip_key)
+                    report.skipped.append(
+                        Skipped(
+                            file=name,
+                            reason=f"unsupported construct: {construct}",
+                            line=extracted.line,
+                            pattern=extracted.pattern,
+                        )
+                    )
+                continue
             for finding in static.analyze(extracted.pattern):
                 key = (name, extracted.line, extracted.pattern, finding.reason)
                 if key in seen:
@@ -160,4 +177,5 @@ def scan_target(
                 )
 
     report.findings.sort(key=lambda hit: (hit.file, hit.line, hit.reason))
+    report.skipped.sort(key=lambda item: (item.file, item.line or 0, item.reason))
     return report

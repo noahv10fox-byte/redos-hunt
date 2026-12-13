@@ -52,6 +52,31 @@ def _class_chars(raw: str) -> set[str]:
     return chars
 
 
+def _longest_run(node: Node) -> str:
+    best = ""
+    current = ""
+    for child in node.children:
+        if child.kind == LITERAL and child.value:
+            current += child.value
+            if len(current) > len(best):
+                best = current
+        else:
+            current = ""
+        inner = _longest_run(child)
+        if len(inner) > len(best):
+            best = inner
+    return best
+
+
+def longest_literal_run(pattern: str) -> str:
+    """Longest run of literal characters in ``pattern`` (best effort)."""
+    try:
+        root = parse(pattern)
+    except ValueError:
+        return ""
+    return _longest_run(root)
+
+
 def literal_chars(pattern: str) -> set[str]:
     """Concrete characters that appear in ``pattern`` (best effort)."""
     try:
@@ -81,6 +106,10 @@ def attack_strings(pattern: str, length: int, limit: int = 3) -> list[str]:
     candidates: list[str] = []
     for literal in sorted(literals)[:2]:
         candidates.append(literal * length + fail)
+    unit = longest_literal_run(pattern)
+    if len(unit) >= 2:
+        repeats = length // len(unit) + 1
+        candidates.append((unit * repeats)[:length] + fail)
     candidates.append(fill * length + fail)
     candidates.append(fill * length)
     seen: set[str] = set()

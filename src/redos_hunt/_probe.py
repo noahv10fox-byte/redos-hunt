@@ -23,14 +23,24 @@ STRONG_SECONDS = 0.05
 MAX_SAMPLES = 6
 GROWTH = 1.3
 MAX_LENGTH = 200_000
+REPEATS = 3
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    return ordered[len(ordered) // 2]
 
 
 def _time_attacks(compiled: re.Pattern[str], pattern: str, length: int) -> float:
+    """Slowest median over the attack inputs; each input runs ``REPEATS`` times."""
     slowest = 0.0
     for attack in attack_strings(pattern, length):
-        start = time.perf_counter()
-        compiled.search(attack)
-        slowest = max(slowest, time.perf_counter() - start)
+        runs: list[float] = []
+        for _ in range(REPEATS):
+            start = time.perf_counter()
+            compiled.search(attack)
+            runs.append(time.perf_counter() - start)
+        slowest = max(slowest, _median(runs))
     return slowest
 
 

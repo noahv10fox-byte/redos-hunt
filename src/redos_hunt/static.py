@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Final
 
@@ -22,20 +23,29 @@ from .regex_ast import (
 
 NESTED_QUANTIFIER: Final = "nested_quantifier"
 REPEATED_SEQUENCE_QUANTIFIER: Final = "repeated_sequence_quantifier"
+NESTED_BOUNDED_QUANTIFIER: Final = "nested_bounded_quantifier"
 OVERLAPPING_ALTERNATION: Final = "overlapping_alternation"
+COMMON_PREFIX_ALTERNATION: Final = "common_prefix_alternation"
+BACKREFERENCE_IN_LOOP: Final = "backreference_in_loop"
 DOT_STAR_BACKTRACKING: Final = "dot_star_backtracking"
 
 REASON_ORDER: Final = (
     NESTED_QUANTIFIER,
     REPEATED_SEQUENCE_QUANTIFIER,
+    NESTED_BOUNDED_QUANTIFIER,
     OVERLAPPING_ALTERNATION,
+    COMMON_PREFIX_ALTERNATION,
+    BACKREFERENCE_IN_LOOP,
     DOT_STAR_BACKTRACKING,
 )
 
 SEVERITY: Final[dict[str, str]] = {
     NESTED_QUANTIFIER: "high",
     REPEATED_SEQUENCE_QUANTIFIER: "high",
+    NESTED_BOUNDED_QUANTIFIER: "medium",
     OVERLAPPING_ALTERNATION: "high",
+    COMMON_PREFIX_ALTERNATION: "high",
+    BACKREFERENCE_IN_LOOP: "high",
     DOT_STAR_BACKTRACKING: "medium",
 }
 
@@ -48,9 +58,21 @@ WHY: Final[dict[str, str]] = {
         "A repeated group contains a sequence with another unbounded quantifier, "
         "so the same text can be divided in many ways."
     ),
+    NESTED_BOUNDED_QUANTIFIER: (
+        "A bounded quantifier sits inside another repeated group, so its range is "
+        "multiplied by the outer count at every position."
+    ),
     OVERLAPPING_ALTERNATION: (
         "A repeated group has alternatives that can match the same text, so every "
         "alternative is retried at the same position."
+    ),
+    COMMON_PREFIX_ALTERNATION: (
+        "A repeated group has alternatives that share a literal prefix, so the "
+        "engine tries the short branch again at every position of the long one."
+    ),
+    BACKREFERENCE_IN_LOOP: (
+        "A backreference is quantified or sits inside a repeat, so the engine "
+        "searches for every way to split the captured text."
     ),
     DOT_STAR_BACKTRACKING: (
         "`.*` is followed by a part that can fail, so the engine retries every "
@@ -61,6 +83,17 @@ WHY: Final[dict[str, str]] = {
 WILD: Final = "*"
 EMPTY_TOKEN: Final = ""
 WIDE_CLASS_LIMIT: Final = 48
+MIN_COMMON_PREFIX: Final = 2
+
+# Constructions that this parser does not model well enough to judge.  The
+# scanner reports them as skipped instead of guessing, and never probes them.
+UNSUPPORTED_CONSTRUCTS: Final = (
+    (re.compile(r"\(\?<[=!]"), "lookbehind"),
+    (re.compile(r"\(\?P?<[A-Za-z_]"), "named group"),
+    (re.compile(r"\\[pP]\{"), "unicode property"),
+    (re.compile(r"\(\?>"), "atomic group"),
+    (re.compile(r"\(\?[aiLmsux-]+[:)]"), "inline flags"),
+)
 
 
 @dataclass(frozen=True)
@@ -70,6 +103,14 @@ class StaticFinding:
     reason: str
     severity: str
     message: str
+
+
+def unsupported_construct(pattern: str) -> str | None:
+    """Return the name of the first construction this tool does not analyse."""
+    for matcher, name in UNSUPPORTED_CONSTRUCTS:
+        if matcher.search(pattern):
+            return name
+    return None
 
 
 def analyze(pattern: str) -> list[StaticFinding]:
@@ -92,14 +133,16 @@ def _add(found: dict[str, StaticFinding], reason: str) -> None:
 def _visit(node: Node, found: dict[str, StaticFinding]) -> None:
     if node.kind == REPEAT:
         body = node.children[0]
-        if node.max is None:
-            if _find_unbounded_repeat(body) is not None:
-                reason = (
-                    NESTED_QUANTIFIER if _is_bare_repeat(body) else REPEATED_SEQUENCE_QUANTIFIER
-                )
-                _add(found, reason)
-            if _has_overlapping_alternation(body):
-                _add(found, OVERLAPPING_ALTERNATION)
+        if node.max is None and _find_unbounded_repeat(body) is not None:
+            reason = NESTED_QUANTIFIER if _is_bare_repeat(body) else REPEATED_SEQUENCE_QUANTIFIER
+            _add(found, reason)
+        if (node.max is None or node.max > 1) and _find_bounded_repeat(body) is not None:
+            _add(found, NESTED_BOUNDED_QUANTIFIER)
+        alternation = _repeated_alternation_reason(body)
+        if alternation is not None:
+            _add(found, alternation)
+        if _contains_backref(body):
+            _add(found, BACKREFERENCE_IN_LOOP)
         _visit(body, found)
         return
     if node.kind == SEQ and _has_dot_star_failure(node):
@@ -118,6 +161,22 @@ def _find_unbounded_repeat(node: Node) -> Node | None:
     return None
 
 
+def _find_bounded_repeat(node: Node) -> Node | None:
+    for child in node.children:
+        if child.kind == REPEAT and child.max is not None and child.max > 1:
+            return child
+        nested = _find_bounded_repeat(child)
+        if nested is not None:
+            return nested
+    return None
+
+
+def _contains_backref(node: Node) -> bool:
+    if node.kind == BACKREF:
+        return True
+    return any(_contains_backref(child) for child in node.children)
+
+
 def _is_bare_repeat(node: Node) -> bool:
     current = node
     while current.kind == GROUP:
@@ -125,10 +184,41 @@ def _is_bare_repeat(node: Node) -> bool:
     return current.kind == REPEAT
 
 
-def _has_overlapping_alternation(node: Node) -> bool:
-    if node.kind == ALT and _alternatives_overlap(node):
-        return True
-    return any(_has_overlapping_alternation(child) for child in node.children)
+def _repeated_alternation_reason(node: Node) -> str | None:
+    """Find an alternation inside a repeated group, most specific reason first."""
+    if node.kind == ALT:
+        if _has_common_prefix_alternation(node):
+            return COMMON_PREFIX_ALTERNATION
+        if _alternatives_overlap(node):
+            return OVERLAPPING_ALTERNATION
+    for child in node.children:
+        found = _repeated_alternation_reason(child)
+        if found is not None:
+            return found
+    return None
+
+
+def _has_common_prefix_alternation(node: Node) -> bool:
+    prefixes = [_literal_prefix(branch) for branch in node.children]
+    for index, first in enumerate(prefixes):
+        for second in prefixes[index + 1 :]:
+            shorter, longer = (first, second) if len(first) <= len(second) else (second, first)
+            if len(shorter) >= MIN_COMMON_PREFIX and longer.startswith(shorter):
+                return True
+    return False
+
+
+def _literal_prefix(node: Node) -> str:
+    if node.kind == LITERAL:
+        return node.value
+    if node.kind == GROUP:
+        return _literal_prefix(node.children[0])
+    if node.kind == SEQ:
+        parts = [_literal_prefix(child) for child in node.children]
+        if all(parts):
+            return "".join(parts)
+        return ""
+    return ""
 
 
 def _alternatives_overlap(node: Node) -> bool:

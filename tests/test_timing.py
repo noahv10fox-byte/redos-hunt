@@ -16,7 +16,29 @@ from redos_hunt import _probe, timing
 
 def test_profile_for_reason() -> None:
     assert timing.profile_for("dot_star_backtracking") == "polynomial"
+    assert timing.profile_for("backreference_in_loop") == "polynomial"
     assert timing.profile_for("nested_quantifier") == "exponential"
+
+
+def test_growth_slope_uses_only_usable_pairs() -> None:
+    assert timing.growth_slope(((100, 0.0), (200, 0.0))) is None
+    assert timing.growth_slope(((200, 0.01), (200, 0.02))) is None
+    assert timing.growth_slope(((400, 0.001), (800, 0.004))) == pytest.approx(2.0)
+
+
+def test_uncertain_band_is_inconclusive() -> None:
+    # Two times the input, 2.4 times the time: slope 1.26, between 1.1 and 1.4.
+    result = timing.judge(((1000, 0.006), (2000, 0.0144)))
+    assert result.status == "inconclusive"
+    assert "not enough to confirm" in result.message
+    assert "1.26" in result.message
+
+
+def test_linear_slope_is_reported() -> None:
+    result = timing.judge(((100, 0.002), (200, 0.004)))
+    assert result.status == "inconclusive"
+    assert "linearly" in result.message
+    assert "slope 1.00" in result.message
 
 
 def test_linear_samples_are_not_superlinear() -> None:
@@ -144,6 +166,11 @@ def test_real_probe_keeps_safe_pattern_inconclusive() -> None:
     assert result.status == "inconclusive"
 
 
+def test_child_median_of_three() -> None:
+    assert _probe._median([0.3, 0.1, 0.2]) == 0.2
+    assert _probe.REPEATS == 3
+
+
 def test_child_measure_reports_samples(capsys: pytest.CaptureFixture[str]) -> None:
     samples = _probe.measure(r"^[a-z]+$", [50, 60])
     assert len(samples) >= 2
@@ -175,3 +202,24 @@ def test_child_main_handles_bad_pattern(capsys: pytest.CaptureFixture[str]) -> N
 def test_child_main_measures(capsys: pytest.CaptureFixture[str]) -> None:
     assert _probe.main(["--pattern", "^[a-z]+$", "--lengths", "10,12"]) == 0
     assert '"n": 10' in capsys.readouterr().out
+
+
+def test_safe_pattern_with_30000_characters_is_not_confirmed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    samples = _probe.measure(r"^[a-z]+$", [30_000], budget=1.0)
+    capsys.readouterr()
+    assert samples[0][0] == 30_000
+    result = timing.judge(tuple(samples))
+    assert result.status == "inconclusive"
+    assert result.status != "confirmed"
+
+
+def test_long_linear_pattern_stays_below_the_noise_floor(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    samples = _probe.measure(r"^.*$", [30_000], budget=1.0)
+    capsys.readouterr()
+    result = timing.judge(tuple(samples))
+    assert result.status == "inconclusive"
+    assert all(seconds < timing.MIN_SECONDS for _, seconds in samples)

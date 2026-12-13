@@ -74,8 +74,13 @@ def test_json_output_is_stable(capsys: pytest.CaptureFixture[str]) -> None:
     assert payload["tool"] == "redos-hunt"
     assert payload["version"] == "0.1.0"
     assert payload["only_static"] is True
-    assert payload["files_scanned"] == 8
-    assert payload["summary"] == {"total": 4, "suspicious": 4, "confirmed": 0}
+    assert payload["files_scanned"] == 16
+    assert payload["summary"] == {
+        "total": 8,
+        "suspicious": 8,
+        "confirmed": 0,
+        "skipped": 0,
+    }
     assert payload["skipped"] == []
     finding = payload["findings"][0]
     assert list(finding) == [
@@ -194,7 +199,7 @@ def test_text_output_with_skips_and_no_files(capsys: pytest.CaptureFixture[str])
     from redos_hunt.render import render_text
 
     empty = render_text(ScanReport(root="x", only_static=True))
-    assert empty == "no files scanned\n"
+    assert empty == "no files scanned, 0 skipped\n"
 
     report = ScanReport(root="x", only_static=True, files_scanned=1)
     report.skipped.append(Skipped(file="b.txt", reason="binary file"))
@@ -217,7 +222,106 @@ def test_render_lists_suspicious_without_confirmed(capsys: pytest.CaptureFixture
     )
     output = render_text(report)
     assert "a.txt:3: suspicious [high] nested_quantifier" in output
-    assert "1 findings, 0 confirmed, 1 suspicious" in output
+    assert "1 findings, 0 confirmed, 1 suspicious, 0 skipped" in output
+
+
+def test_sarif_output_is_valid(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["scan", str(SAMPLES), "--only-static", "--format", "sarif"]) == 0
+    log = json.loads(capsys.readouterr().out)
+    assert log["$schema"] == "https://json.schemastore.org/sarif-2.1.0.json"
+    assert log["version"] == "2.1.0"
+    (run,) = log["runs"]
+    driver = run["tool"]["driver"]
+    assert driver["name"] == "redos-hunt"
+    assert driver["version"] == "0.1.0"
+    assert driver["informationUri"].endswith("redos-hunt")
+    rule_ids = [rule["id"] for rule in driver["rules"]]
+    assert "backreference_in_loop" in rule_ids
+    assert "common_prefix_alternation" in rule_ids
+    assert len(run["results"]) == 8
+    for result in run["results"]:
+        assert result["ruleId"] in rule_ids
+        assert result["ruleIndex"] == rule_ids.index(result["ruleId"])
+        assert result["level"] in {"error", "warning", "note"}
+        location = result["locations"][0]["physicalLocation"]
+        assert location["artifactLocation"]["uri"].endswith(".py") or (
+            location["artifactLocation"]["uri"].endswith(".txt")
+            or location["artifactLocation"]["uri"].endswith(".js")
+            or location["artifactLocation"]["uri"].endswith(".ts")
+        )
+        assert location["artifactLocation"]["uriBaseId"] == "%SRCROOT%"
+        assert location["region"]["startLine"] >= 1
+        assert result["message"]["text"]
+    first = run["results"][0]
+    assert first["ruleId"] == "overlapping_alternation"
+    assert first["level"] == "error"
+    assert first["locations"][0]["physicalLocation"]["region"]["startLine"] == 5
+    assert first["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == (
+        "vuln_alternation.py"
+    )
+
+
+def test_sarif_marks_medium_rules_as_warnings(capsys: pytest.CaptureFixture[str]) -> None:
+    target = str(SAMPLES / "vuln_dotstar.js")
+    assert cli.main(["scan", target, "--only-static", "--format", "sarif"]) == 0
+    log = json.loads(capsys.readouterr().out)
+    (result,) = log["runs"][0]["results"]
+    assert result["level"] == "warning"
+    assert result["properties"]["severity"] == "medium"
+
+
+def test_sarif_without_findings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "safe.txt").write_text("^[a-z]+$\n", encoding="utf-8")
+    assert cli.main(["scan", str(tmp_path), "--format", "sarif"]) == 0
+    log = json.loads(capsys.readouterr().out)
+    assert log["runs"][0]["results"] == []
+
+
+def test_unsupported_constructs_are_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "flags.py").write_text(
+        'import re\nP = re.compile(r"(?i)^(a+)+$")\n', encoding="utf-8"
+    )
+    (tmp_path / "lookbehind.py").write_text(
+        'import re\nQ = re.compile(r"(?<=a)(a+)+b")\n', encoding="utf-8"
+    )
+    (tmp_path / "named.py").write_text(
+        'import re\nR = re.compile(r"(?P<x>a+)+(?P=x)*")\n', encoding="utf-8"
+    )
+    (tmp_path / "props.txt").write_text("\\p{L}+\n", encoding="utf-8")
+    assert cli.main(["scan", str(tmp_path), "--only-static", "--format", "json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["findings"] == []
+    assert payload["summary"] == {"total": 0, "suspicious": 0, "confirmed": 0, "skipped": 4}
+    assert [(item["file"], item["line"], item["reason"]) for item in payload["skipped"]] == [
+        ("flags.py", 2, "unsupported construct: inline flags"),
+        ("lookbehind.py", 2, "unsupported construct: lookbehind"),
+        ("named.py", 2, "unsupported construct: named group"),
+        ("props.txt", 1, "unsupported construct: unicode property"),
+    ]
+
+
+def test_skipped_patterns_appear_in_text_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "flags.py").write_text(
+        'import re\nP = re.compile(r"(?i)^(a+)+$")\n', encoding="utf-8"
+    )
+    assert cli.main(["scan", str(tmp_path), "--only-static"]) == 0
+    output = capsys.readouterr().out
+    assert "skip: flags.py:2 (unsupported construct: inline flags)" in output
+    assert "1 files scanned, no findings, 1 skipped" in output
+
+
+def test_skipped_patterns_are_not_probed(tmp_path: Path) -> None:
+    from redos_hunt.discover import scan_target
+
+    (tmp_path / "flags.txt").write_text("(?i)^(a+)+$\n", encoding="utf-8")
+    report = scan_target(str(tmp_path))
+    assert report.findings == []
+    assert report.skipped[0].line == 1
+    assert report.skipped[0].pattern == "(?i)^(a+)+$"
 
 
 def test_module_entry_point() -> None:

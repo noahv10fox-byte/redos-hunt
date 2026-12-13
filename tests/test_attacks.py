@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from redos_hunt.attacks import attack_strings, literal_chars
+from redos_hunt.attacks import attack_strings, literal_chars, longest_literal_run
 
 
 def test_literal_characters() -> None:
@@ -56,3 +56,15 @@ def test_no_literals_still_produces_candidates() -> None:
     candidates = attack_strings(r"^\w+$", 6)
     assert candidates
     assert all(len(item) >= 6 for item in candidates)
+
+
+def test_longest_literal_run() -> None:
+    assert longest_literal_run(r"^(foo|foobar)+$") == "foobar"
+    assert longest_literal_run(r"^(a|aa)+$") == "aa"
+    assert longest_literal_run(r"^(\w+)\1+$") == ""
+    assert longest_literal_run("[unclosed") == ""
+
+
+def test_multi_character_literal_is_repeated() -> None:
+    candidates = attack_strings(r"^(foo|foobar)+$", 12)
+    assert "foobarfoobar!" in candidates

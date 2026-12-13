@@ -8,7 +8,7 @@ from collections.abc import Sequence
 
 from . import __version__
 from .discover import ScanError, scan_target
-from .render import render_json, render_text
+from .render import render_json, render_sarif, render_text
 from .timing import DEFAULT_BUDGET, DEFAULT_TIMEOUT
 
 EXIT_CLEAN = 0
@@ -28,7 +28,7 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("path", help="file or directory to scan")
     scan.add_argument(
         "--format",
-        choices=("text", "json"),
+        choices=("text", "json", "sarif"),
         default="text",
         help="output format (default: text)",
     )
@@ -83,6 +83,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"redos-hunt: internal error: {exc}", file=sys.stderr)
         return EXIT_ERROR
 
-    output = render_json(report) if args.format == "json" else render_text(report)
+    if args.format == "json":
+        output = render_json(report)
+    elif args.format == "sarif":
+        output = render_sarif(report)
+    else:
+        output = render_text(report)
     sys.stdout.write(output)
     return EXIT_FINDINGS if report.confirmed else EXIT_CLEAN
