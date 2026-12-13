@@ -34,6 +34,7 @@ class Hit:
     message: str
     status: str = "suspicious"
     timing: TimingResult | None = None
+    fix_hint: str = ""
 
 
 @dataclass(frozen=True)
@@ -173,6 +174,7 @@ def scan_target(
                         message=finding.message,
                         status=status,
                         timing=timing,
+                        fix_hint=finding.hint,
                     )
                 )
 

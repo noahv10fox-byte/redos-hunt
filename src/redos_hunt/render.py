@@ -39,6 +39,7 @@ def report_to_dict(report: ScanReport) -> dict[str, object]:
                 "status": hit.status,
                 "message": hit.message,
                 "timing": timing,
+                "fix_hint": hit.fix_hint,
             }
         )
     suspicious = sum(1 for hit in report.findings if hit.status == "suspicious")
@@ -161,7 +162,7 @@ def _summary_line(report: ScanReport) -> str:
     return f"no files scanned{skipped}"
 
 
-def render_text(report: ScanReport) -> str:
+def render_text(report: ScanReport, show_fix_hint: bool = False) -> str:
     """Human-readable report: skips, one block per finding, then a summary."""
     lines: list[str] = []
     for item in report.skipped:
@@ -172,6 +173,8 @@ def render_text(report: ScanReport) -> str:
         lines.append(f"    why: {hit.message}")
         if hit.timing is not None:
             lines.append(f"    timing: {hit.timing.message}")
+        if show_fix_hint and hit.fix_hint:
+            lines.append(f"    fix: {hit.fix_hint}")
         lines.append("")
     lines.append(_summary_line(report))
     return "\n".join(lines).rstrip() + "\n"

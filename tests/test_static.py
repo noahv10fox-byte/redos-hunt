@@ -9,12 +9,14 @@ from redos_hunt import static
 CASES: list[tuple[str, list[str]]] = [
     # nested quantifier
     ("(a+)+", [static.NESTED_QUANTIFIER]),
-    ("([a-z]+)*", [static.NESTED_QUANTIFIER]),
-    (r"(\w+)+", [static.NESTED_QUANTIFIER]),
+    ("([a-z]+)*", [static.NESTED_QUANTIFIER, static.OVERLAPPING_QUANTIFIER]),
+    (r"(\w+)+", [static.NESTED_QUANTIFIER, static.OVERLAPPING_QUANTIFIER]),
     ("(?:a*)*", [static.NESTED_QUANTIFIER]),
-    ("(\\d+){2,}", [static.NESTED_QUANTIFIER]),
+    ("(\\d+){2,}", [static.NESTED_QUANTIFIER, static.OVERLAPPING_QUANTIFIER]),
+    # overlapping quantifier (self-overlap / subset overlap)
+    (r"(\d+|\w+)+", [static.REPEATED_SEQUENCE_QUANTIFIER, static.OVERLAPPING_QUANTIFIER]),
     # repeated sequence quantifier
-    (r"^(\w+\s?)*$", [static.REPEATED_SEQUENCE_QUANTIFIER]),
+    (r"^(\w+\s?)*$", [static.REPEATED_SEQUENCE_QUANTIFIER, static.OVERLAPPING_QUANTIFIER]),
     ("(a+b+)+", [static.REPEATED_SEQUENCE_QUANTIFIER]),
     ("(.*a)+", [static.REPEATED_SEQUENCE_QUANTIFIER, static.DOT_STAR_BACKTRACKING]),
     # nested bounded quantifier
@@ -35,12 +37,11 @@ CASES: list[tuple[str, list[str]]] = [
             static.REPEATED_SEQUENCE_QUANTIFIER,
             static.NESTED_BOUNDED_QUANTIFIER,
             static.OVERLAPPING_ALTERNATION,
+            static.OVERLAPPING_QUANTIFIER,
         ],
     ),
     # dot star backtracking
     (r"^.*=.*$", [static.DOT_STAR_BACKTRACKING]),
-    (r"^.*\.py$", [static.DOT_STAR_BACKTRACKING]),
-    (r"^.+x$", [static.DOT_STAR_BACKTRACKING]),
     # safe shapes
     (r"^[a-z]+$", []),
     (r"^\d{1,5}$", []),
@@ -48,8 +49,11 @@ CASES: list[tuple[str, list[str]]] = [
     (r"^\d{4}-\d{2}-\d{2}$", []),
     (r"^[\w.+-]+@[\w-]+\.[a-z]{2,4}$", []),
     ("^.*$", []),
+    (r"^.*\.py$", []),
+    (r"^.+x$", []),
     (r"^(?:ab)+$", []),
     (r"^(?:ab|cd)+$", []),
+    (r"^(?:ab)+$", []),
     ("a{2,10}", []),
     # safe counterparts of the new rules
     (r"^a{0,5}b{0,5}$", []),

@@ -25,6 +25,7 @@ NESTED_QUANTIFIER: Final = "nested_quantifier"
 REPEATED_SEQUENCE_QUANTIFIER: Final = "repeated_sequence_quantifier"
 NESTED_BOUNDED_QUANTIFIER: Final = "nested_bounded_quantifier"
 OVERLAPPING_ALTERNATION: Final = "overlapping_alternation"
+OVERLAPPING_QUANTIFIER: Final = "overlapping_quantifier"
 COMMON_PREFIX_ALTERNATION: Final = "common_prefix_alternation"
 BACKREFERENCE_IN_LOOP: Final = "backreference_in_loop"
 DOT_STAR_BACKTRACKING: Final = "dot_star_backtracking"
@@ -34,6 +35,7 @@ REASON_ORDER: Final = (
     REPEATED_SEQUENCE_QUANTIFIER,
     NESTED_BOUNDED_QUANTIFIER,
     OVERLAPPING_ALTERNATION,
+    OVERLAPPING_QUANTIFIER,
     COMMON_PREFIX_ALTERNATION,
     BACKREFERENCE_IN_LOOP,
     DOT_STAR_BACKTRACKING,
@@ -44,6 +46,7 @@ SEVERITY: Final[dict[str, str]] = {
     REPEATED_SEQUENCE_QUANTIFIER: "high",
     NESTED_BOUNDED_QUANTIFIER: "medium",
     OVERLAPPING_ALTERNATION: "high",
+    OVERLAPPING_QUANTIFIER: "high",
     COMMON_PREFIX_ALTERNATION: "high",
     BACKREFERENCE_IN_LOOP: "high",
     DOT_STAR_BACKTRACKING: "medium",
@@ -66,6 +69,10 @@ WHY: Final[dict[str, str]] = {
         "A repeated group has alternatives that can match the same text, so every "
         "alternative is retried at the same position."
     ),
+    OVERLAPPING_QUANTIFIER: (
+        "A quantifier repeats a group that overlaps with another part of the same "
+        "group, so the same text can be split in more than one way."
+    ),
     COMMON_PREFIX_ALTERNATION: (
         "A repeated group has alternatives that share a literal prefix, so the "
         "engine tries the short branch again at every position of the long one."
@@ -78,6 +85,17 @@ WHY: Final[dict[str, str]] = {
         "`.*` is followed by a part that can fail, so the engine retries every "
         "split of the input before it gives up."
     ),
+}
+
+HINTS: Final[dict[str, str]] = {
+    NESTED_QUANTIFIER: "Collapse the nested repeat into one: (a+)+ -> a+.",
+    REPEATED_SEQUENCE_QUANTIFIER: "Remove the inner repeat or make the group non-repeating.",
+    NESTED_BOUNDED_QUANTIFIER: "Multiply the bounds into one quantifier.",
+    OVERLAPPING_ALTERNATION: "Make the branches disjoint, or anchor the group.",
+    COMMON_PREFIX_ALTERNATION: "Reorder branches or split the shared prefix.",
+    BACKREFERENCE_IN_LOOP: "Move the backreference outside the loop.",
+    DOT_STAR_BACKTRACKING: "Anchor the trailing part or use a negated class.",
+    OVERLAPPING_QUANTIFIER: "Make the repeated group atomic or remove overlap.",
 }
 
 WILD: Final = "*"
@@ -103,6 +121,7 @@ class StaticFinding:
     reason: str
     severity: str
     message: str
+    hint: str = ""
 
 
 def unsupported_construct(pattern: str) -> str | None:
@@ -124,10 +143,14 @@ def analyze(pattern: str) -> list[StaticFinding]:
     return [found[reason] for reason in REASON_ORDER if reason in found]
 
 
-def _add(found: dict[str, StaticFinding], reason: str) -> None:
+def _add(found: dict[str, StaticFinding], reason: str, hint: str = "") -> None:
     if reason in found:
         return
-    found[reason] = StaticFinding(reason=reason, severity=SEVERITY[reason], message=WHY[reason])
+    if not hint:
+        hint = HINTS.get(reason, "")
+    found[reason] = StaticFinding(
+        reason=reason, severity=SEVERITY[reason], message=WHY[reason], hint=hint
+    )
 
 
 def _visit(node: Node, found: dict[str, StaticFinding]) -> None:
@@ -141,6 +164,13 @@ def _visit(node: Node, found: dict[str, StaticFinding]) -> None:
         alternation = _repeated_alternation_reason(body)
         if alternation is not None:
             _add(found, alternation)
+        inner_repeat = _find_unbounded_repeat(body)
+        if inner_repeat is not None:
+            atom = inner_repeat.children[0]
+            # A class/any/literal repeated inside a repeated group can be split
+            # across the inner and outer quantifier on the same text.
+            if atom.kind == CLASS:
+                _add(found, OVERLAPPING_QUANTIFIER)
         if _contains_backref(body):
             _add(found, BACKREFERENCE_IN_LOOP)
         _visit(body, found)
@@ -191,6 +221,8 @@ def _repeated_alternation_reason(node: Node) -> str | None:
             return COMMON_PREFIX_ALTERNATION
         if _alternatives_overlap(node):
             return OVERLAPPING_ALTERNATION
+        if _alternatives_subset_overlap(node):
+            return OVERLAPPING_QUANTIFIER
     for child in node.children:
         found = _repeated_alternation_reason(child)
         if found is not None:
@@ -271,6 +303,38 @@ def _overlap(left: frozenset[str], right: frozenset[str]) -> bool:
     return bool(left & right)
 
 
+def _token_contained(token: str, container: frozenset[str]) -> bool:
+    """Whether ``token`` is a subset of (or equal to) something in ``container``."""
+    if token in container:
+        return True
+    if token == "D" and "W" in container:
+        return True
+    if (token not in ("W", "D") and (token.isalnum() or token == "_")) and "W" in container:
+        return True
+    return bool(token not in ("W", "D") and token.isdigit() and "D" in container)
+
+
+def _tokens_subset(left: frozenset[str], right: frozenset[str]) -> bool:
+    if not left or not right:
+        return False
+    if left == right:
+        return False
+    return all(_token_contained(tok, right) for tok in left)
+
+
+def _alternatives_subset_overlap(node: Node) -> bool:
+    branches = node.children
+    for index, branch in enumerate(branches):
+        first = _first_tokens(branch)
+        for other in branches[index + 1 :]:
+            other_first = _first_tokens(other)
+            if _overlap(first, other_first):
+                continue
+            if _tokens_subset(first, other_first) or _tokens_subset(other_first, first):
+                return True
+    return False
+
+
 def _class_tokens(raw: str) -> set[str]:
     if len(raw) == 2 and raw.startswith("\\"):
         shorthand = raw[1]
@@ -319,7 +383,20 @@ def _has_dot_star_failure(node: Node) -> bool:
             continue
         if item.children[0].kind != ANY:
             continue
-        if any(_can_fail(item_after) for item_after in items[index + 1 :]):
+        after = items[index + 1 :]
+        if not after:
+            continue
+        # A single fixed suffix anchored at the end (e.g. ``.*\.txt$``)
+        # is linear, not catastrophic: there is only one place it can match.
+        # Only skip when the suffix ends at an end anchor; a bare ``.*a``
+        # inside a repeated group is still reported.
+        ends_at_anchor = bool(after) and after[-1].kind == ANCHOR
+        # A suffix with no quantifier (literals, classes, groups or
+        # alternations of those) anchored at the end is linear.
+        pure_literal_suffix = all(child.kind in (LITERAL, ANCHOR) for child in after)
+        if pure_literal_suffix and ends_at_anchor:
+            continue
+        if any(_can_fail(item_after) for item_after in after):
             return True
     return False
 

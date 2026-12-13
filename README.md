@@ -102,7 +102,7 @@ vuln_sequence.ts:3: suspicious [high] repeated_sequence_quantifier
     pattern: ^(\w+\s?)*$
     why: A repeated group contains a sequence with another unbounded quantifier, so the same text can be divided in many ways.
 
-16 files scanned, 8 findings, 0 confirmed, 8 suspicious, 0 skipped
+18 files scanned, 11 findings, 0 confirmed, 11 suspicious, 0 skipped
 $ echo $?
 0
 ```
@@ -121,7 +121,7 @@ vuln_backref.js:1: confirmed [high] backreference_in_loop
     why: A backreference is quantified or sits inside a repeat, so the engine searches for every way to split the captured text.
     timing: time grew about 18.5x while the input grew 5.20x (lengths 1600..8320, slope 1.88)
 ...
-16 files scanned, 8 findings, 6 confirmed, 2 suspicious, 0 skipped
+18 files scanned, 11 findings, 7 confirmed, 4 suspicious, 0 skipped
 $ echo $?
 1
 ```
@@ -136,7 +136,7 @@ JSON:
 {
   "schema_version": 1,
   "tool": "redos-hunt",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "root": "tests/samples/vuln_backref.js",
   "only_static": true,
   "files_scanned": 1,
@@ -251,11 +251,28 @@ jobs:
 under **Security → Code scanning**. Code Scanning needs a public repository or
 GitHub Advanced Security on a private one.
 
+## Fix hints
+
+`--fix-hint` adds a concrete rewrite suggestion to each finding. It never edits
+the file; it only prints the suggestion.
+
+```
+$ redos-hunt scan tests/samples/vuln_nested.txt --only-static --fix-hint
+vuln_nested.txt:1: suspicious [high] nested_quantifier
+    pattern: ^(a+)+$
+    why: An unbounded quantifier sits directly inside a group that is repeated without a bound, so the engine can split the same text many ways.
+    fix: Collapse the nested repeat into one: (a+)+ -> a+.
+
+1 files scanned, 1 findings, 0 confirmed, 1 suspicious, 0 skipped
+```
+
 ## Patterns it finds
+
 
 | Reason | Severity | Vulnerable example | Safe example | Why it is dangerous |
 | --- | --- | --- | --- | --- |
 | `nested_quantifier` | high | `(a+)+`, `(a+)+b`, `(\w+)+` | `(a+)(b+)` | A repeat sits inside another repeat over the same text. Every way to split the run is tried. |
+| `overlapping_quantifier` | high | `([a-zA-Z]+)+`, `(\d+|\w+)+` | `([a-zA-Z]+)` | A quantifier repeats a group that overlaps with another part of the same group, so the same text can be split in more than one way. |
 | `repeated_sequence_quantifier` | high | `^(\w+\s?)*$`, `(a+b+)+` | `^(?:ab)+$` | A repeated group holds a sequence that has another unbounded repeat, so the text can be divided in many ways. |
 | `nested_bounded_quantifier` | medium | `(?:a{0,5}){0,5}`, `(a{1,5})+` | `^a{0,5}b{0,5}$` | A bounded repeat sits inside a repeated group. The range is multiplied at every position. |
 | `overlapping_alternation` | high | `(a\|aa)+`, `(a\|a)+` | `^(?:cat\|dog)+$` | The branches of a repeated group start with the same text, so each branch is retried at the same position. |
@@ -418,6 +435,16 @@ pytest
 CI runs those four commands on Python 3.10, 3.11 and 3.12, on fixed `ubuntu-22.04`
 and `ubuntu-24.04` images. Tests must stay above 85 % coverage.
 
+## Publicar una versión
+
+1. Update the version in `pyproject.toml` and `src/redos_hunt/__init__.py`.
+2. Add a section to `CHANGELOG.md`.
+3. Commit and push to `main`.
+4. Create and push a tag: `git tag v0.2.0 && git push origin v0.2.0`.
+5. The `release.yml` workflow checks that the tag matches `pyproject.toml`,
+   builds wheel and sdist, and uploads them to the GitHub release.
+
 ## License
+
 
 MIT. See `LICENSE`.

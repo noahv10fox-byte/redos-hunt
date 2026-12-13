@@ -1,0 +1,19 @@
+# Changelog
+
+## [v0.2.0] - 2026-12-13
+
+### Added
+- New rule `overlapping_quantifier`: a quantifier that repeats a group overlapping
+  with another part of the same group.
+- `--fix-hint`: print a concrete rewrite suggestion for each finding.
+- `.github/workflows/release.yml`: tag `v*` builds wheel + sdist and publishes them.
+- Corpus: 10 safe expressions that used to be flagged, now clean.
+
+### Changed
+- `dot_star_backtracking` no longer flags a single fixed suffix anchored at `$`.
+- Version bumped to 0.2.0.
+
+## [v0.1.0] - 2026-12-12
+
+### Added
+- Static ReDoS scan plus timing proof.

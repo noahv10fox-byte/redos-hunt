@@ -51,6 +51,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_TIMEOUT,
         help=f"seconds before a probe process is killed (default: {DEFAULT_TIMEOUT})",
     )
+    scan.add_argument(
+        "--fix-hint",
+        action="store_true",
+        help="print a concrete rewrite suggestion for each finding",
+    )
     return parser
 
 
@@ -88,6 +93,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.format == "sarif":
         output = render_sarif(report)
     else:
-        output = render_text(report)
+        output = render_text(report, show_fix_hint=bool(getattr(args, "fix_hint", False)))
     sys.stdout.write(output)
     return EXIT_FINDINGS if report.confirmed else EXIT_CLEAN
