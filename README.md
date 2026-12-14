@@ -136,7 +136,7 @@ JSON:
 {
   "schema_version": 1,
   "tool": "redos-hunt",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "root": "tests/samples/vuln_backref.js",
   "only_static": true,
   "files_scanned": 1,
@@ -310,6 +310,7 @@ The constructs are:
 | Unicode property | `\p{L}+`, `\P{N}` | `unsupported construct: unicode property` |
 | Inline flags | `(?i)abc`, `(?i:abc)` | `unsupported construct: inline flags` |
 | Atomic group | `(?>a+)` | `unsupported construct: atomic group` |
+| Invalid regex | `(a` | `invalid regex` |
 
 In JSON, every entry has `file`, `line`, `reason` and `pattern`:
 
@@ -404,7 +405,9 @@ symbols:
   amount of work, so it stays `suspicious` even when reported.
 - **Skipped patterns are not judged.** Lookbehind, `\p{...}`, inline
   flags and atomic groups are listed with a reason instead of analysed. A dangerous
-  pattern that uses `(?i)` is not reported as a finding.
+  pattern that uses `(?i)` is not reported as a finding. Patterns that do not
+  compile as Python regular expressions are listed as `invalid regex` and are
+  not analysed either.
 - **The timing step uses Python `re`.** It measures the semantics of the Python
   engine. `.js` and `.ts` patterns are matched with Python rules, so results can
   differ: JavaScript `\w` is ASCII-only, Java and .NET have other classes, and

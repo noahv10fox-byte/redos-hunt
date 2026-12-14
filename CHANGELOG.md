@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0] - 2026-12-14
+
+### Added
+
+- Patterns that do not compile as Python regular expressions are reported in
+  `skipped` with the reason `invalid regex`, instead of being silently ignored.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

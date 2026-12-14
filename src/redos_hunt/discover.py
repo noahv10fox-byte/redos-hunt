@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
@@ -140,6 +141,21 @@ def scan_target(
                         Skipped(
                             file=name,
                             reason=f"unsupported construct: {construct}",
+                            line=extracted.line,
+                            pattern=extracted.pattern,
+                        )
+                    )
+                continue
+            try:
+                re.compile(extracted.pattern)
+            except re.error:
+                skip_key = (name, extracted.line, extracted.pattern)
+                if skip_key not in seen_skips:
+                    seen_skips.add(skip_key)
+                    report.skipped.append(
+                        Skipped(
+                            file=name,
+                            reason="invalid regex",
                             line=extracted.line,
                             pattern=extracted.pattern,
                         )
