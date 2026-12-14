@@ -174,8 +174,11 @@ def _visit(node: Node, found: dict[str, StaticFinding]) -> None:
             _add(found, BACKREFERENCE_IN_LOOP)
         _visit(body, found)
         return
-    if node.kind == SEQ and _has_dot_star_failure(node):
-        _add(found, DOT_STAR_BACKTRACKING)
+    if node.kind == SEQ:
+        if _has_dot_star_failure(node):
+            _add(found, DOT_STAR_BACKTRACKING)
+        if _has_adjacent_overlapping_repeats(node):
+            _add(found, OVERLAPPING_QUANTIFIER)
     for child in node.children:
         _visit(child, found)
 
@@ -396,6 +399,42 @@ def _has_dot_star_failure(node: Node) -> bool:
         if pure_literal_suffix and ends_at_anchor:
             continue
         if any(_can_fail(item_after) for item_after in after):
+            return True
+    return False
+
+
+def _as_repeat(node: Node) -> Node | None:
+    if node.kind == REPEAT:
+        return node
+    if node.kind == GROUP and len(node.children) == 1 and node.children[0].kind == REPEAT:
+        return node.children[0]
+    return None
+
+
+def _has_adjacent_overlapping_repeats(node: Node) -> bool:
+    """Two neighbouring unbounded repeats whose first sets overlap."""
+    if node.kind != SEQ or len(node.children) < 2:
+        return False
+    for index in range(len(node.children) - 1):
+        left = _as_repeat(node.children[index])
+        right = _as_repeat(node.children[index + 1])
+        if left is None or right is None:
+            continue
+        if left.max is not None and left.max <= 1:
+            continue
+        if right.max is not None and right.max <= 1:
+            continue
+        # Backreferences are handled by their own rule; do not double-count.
+        if left.children[0].kind == BACKREF or right.children[0].kind == BACKREF:
+            continue
+        # `.*.*` is already covered by the dot-star rule.
+        if left.children[0].kind == ANY and right.children[0].kind == ANY:
+            continue
+        left_first = _first_tokens(left.children[0])
+        right_first = _first_tokens(right.children[0])
+        if _overlap(left_first, right_first):
+            return True
+        if _tokens_subset(left_first, right_first) or _tokens_subset(right_first, left_first):
             return True
     return False
 

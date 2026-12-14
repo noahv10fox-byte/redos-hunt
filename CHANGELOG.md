@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0] - 2026-12-14
+
+### Added
+
+- Adjacent overlapping quantifiers are now reported as `overlapping_quantifier`
+  even without an outer group (e.g. `a+a+`, `(a+)(a+)`), catching flat
+  ReDoS shapes that previously slipped through.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added
