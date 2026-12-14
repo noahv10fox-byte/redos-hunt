@@ -28,7 +28,7 @@ JSON_KEYS = [
 
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["--version"]) == 0
-    assert "redos-hunt 0.3.0" in capsys.readouterr().out
+    assert "redos-hunt 0.4.0" in capsys.readouterr().out
 
 
 def test_no_subcommand_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
@@ -72,7 +72,7 @@ def test_json_output_is_stable(capsys: pytest.CaptureFixture[str]) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert list(payload) == JSON_KEYS
     assert payload["tool"] == "redos-hunt"
-    assert payload["version"] == "0.3.0"
+    assert payload["version"] == "0.4.0"
     assert payload["only_static"] is True
     assert payload["files_scanned"] == 18
     assert payload["summary"] == {
@@ -234,7 +234,7 @@ def test_sarif_output_is_valid(capsys: pytest.CaptureFixture[str]) -> None:
     (run,) = log["runs"]
     driver = run["tool"]["driver"]
     assert driver["name"] == "redos-hunt"
-    assert driver["version"] == "0.3.0"
+    assert driver["version"] == "0.4.0"
     assert driver["informationUri"].endswith("redos-hunt")
     rule_ids = [rule["id"] for rule in driver["rules"]]
     assert "backreference_in_loop" in rule_ids
@@ -329,7 +329,7 @@ def test_module_entry_point() -> None:
         check=False,
     )
     assert completed.returncode == 0
-    assert "redos-hunt 0.3.0" in completed.stdout
+    assert "redos-hunt 0.4.0" in completed.stdout
     assert completed.stderr == ""
 
 
