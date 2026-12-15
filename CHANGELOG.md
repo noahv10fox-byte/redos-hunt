@@ -5,6 +5,7 @@
 ### Added
 
 - Atomic groups (`(?>...)`) are now analysed instead of being skipped. A repeated atomic group is treated as non-backtracking, so `(?>a+)+`, `(?>a+)+b` and `(?>a|aa)+` are not flagged, while risky shapes inside the group (for example `(?>(a+)+)`) are still reported.
+- On Python 3.10, which cannot compile atomic groups, they are still analysed statically instead of being reported as `invalid regex`; the timing step cannot measure them on that version.
 
 ## [0.6.0] - 2026-12-15
 

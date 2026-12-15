@@ -63,6 +63,26 @@ class ScanReport:
         return [hit for hit in self.findings if hit.status == "confirmed"]
 
 
+def _valid_regex(pattern: str) -> bool:
+    """Whether the local engine accepts the pattern's syntax.
+
+    Python 3.10 cannot compile atomic groups (``(?>...)``), but the scanner can
+    still analyse their shape.  For the check only, the opener is replaced by a
+    non-capturing group so the rest of the syntax is validated as usual.
+    """
+    try:
+        re.compile(pattern)
+        return True
+    except re.error:
+        if "(?>" not in pattern:
+            return False
+        try:
+            re.compile(pattern.replace("(?>", "(?:"))
+        except re.error:
+            return False
+        return True
+
+
 def _walk(root: Path) -> list[Path]:
     files: list[Path] = []
     for path in sorted(root.rglob("*")):
@@ -146,9 +166,7 @@ def scan_target(
                         )
                     )
                 continue
-            try:
-                re.compile(extracted.pattern)
-            except re.error:
+            if not _valid_regex(extracted.pattern):
                 skip_key = (name, extracted.line, extracted.pattern)
                 if skip_key not in seen_skips:
                     seen_skips.add(skip_key)
