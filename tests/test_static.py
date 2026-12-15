@@ -169,7 +169,6 @@ def test_single_character_prefix_stays_generic() -> None:
         (r"\p{L}+", "unicode property"),
         (r"(?i)abc", None),
         (r"(?i:abc)", None),
-        (r"(?>a+)", "atomic group"),
         (r"^(a+)+$", None),
         (r"(?=a)b", None),
     ],

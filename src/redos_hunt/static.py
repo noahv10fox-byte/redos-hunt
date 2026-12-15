@@ -108,7 +108,6 @@ MIN_COMMON_PREFIX: Final = 2
 UNSUPPORTED_CONSTRUCTS: Final = (
     (re.compile(r"\(\?<[=!]"), "lookbehind"),
     (re.compile(r"\\[pP]\{"), "unicode property"),
-    (re.compile(r"\(\?>"), "atomic group"),
 )
 
 
