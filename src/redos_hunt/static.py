@@ -181,7 +181,13 @@ def _visit(node: Node, found: dict[str, StaticFinding]) -> None:
         _visit(child, found)
 
 
+def _is_atomic_group(node: Node) -> bool:
+    return node.kind == GROUP and node.value == "atomic"
+
+
 def _find_unbounded_repeat(node: Node) -> Node | None:
+    if _is_atomic_group(node):
+        return None
     for child in node.children:
         if child.is_unbounded_repeat:
             return child
@@ -192,6 +198,8 @@ def _find_unbounded_repeat(node: Node) -> Node | None:
 
 
 def _find_bounded_repeat(node: Node) -> Node | None:
+    if _is_atomic_group(node):
+        return None
     for child in node.children:
         if child.kind == REPEAT and child.max is not None and child.max > 1:
             return child
@@ -204,6 +212,8 @@ def _find_bounded_repeat(node: Node) -> Node | None:
 def _contains_backref(node: Node) -> bool:
     if node.kind == BACKREF:
         return True
+    if _is_atomic_group(node):
+        return False
     return any(_contains_backref(child) for child in node.children)
 
 
@@ -216,6 +226,8 @@ def _is_bare_repeat(node: Node) -> bool:
 
 def _repeated_alternation_reason(node: Node) -> str | None:
     """Find an alternation inside a repeated group, most specific reason first."""
+    if _is_atomic_group(node):
+        return None
     if node.kind == ALT:
         if _has_common_prefix_alternation(node):
             return COMMON_PREFIX_ALTERNATION
@@ -408,7 +420,12 @@ def _has_dot_star_failure(node: Node) -> bool:
 def _as_repeat(node: Node) -> Node | None:
     if node.kind == REPEAT:
         return node
-    if node.kind == GROUP and len(node.children) == 1 and node.children[0].kind == REPEAT:
+    if (
+        node.kind == GROUP
+        and not _is_atomic_group(node)
+        and len(node.children) == 1
+        and node.children[0].kind == REPEAT
+    ):
         return node.children[0]
     return None
 
