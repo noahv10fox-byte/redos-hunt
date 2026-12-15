@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0] - 2026-12-15
+
+### Added
+
+- Inline flags (`(?i)`, `(?i:...)`, ...) are now analysed instead of being skipped, so ReDoS shapes that use them are no longer missed.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

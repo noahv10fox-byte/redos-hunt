@@ -109,7 +109,6 @@ UNSUPPORTED_CONSTRUCTS: Final = (
     (re.compile(r"\(\?<[=!]"), "lookbehind"),
     (re.compile(r"\\[pP]\{"), "unicode property"),
     (re.compile(r"\(\?>"), "atomic group"),
-    (re.compile(r"\(\?[aiLmsux-]+[:)]"), "inline flags"),
 )
 
 
@@ -338,6 +337,10 @@ def _alternatives_subset_overlap(node: Node) -> bool:
 
 
 def _class_tokens(raw: str) -> set[str]:
+    if raw.startswith("\\p") or raw.startswith("\\P"):
+        # A Unicode property matches a large set of characters; treat it as a
+        # wildcard for overlap analysis, like a negated class.
+        return {WILD}
     if len(raw) == 2 and raw.startswith("\\"):
         shorthand = raw[1]
         if shorthand in "wds":

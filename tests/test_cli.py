@@ -28,7 +28,7 @@ JSON_KEYS = [
 
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["--version"]) == 0
-    assert "redos-hunt 0.5.0" in capsys.readouterr().out
+    assert "redos-hunt 0.6.0" in capsys.readouterr().out
 
 
 def test_no_subcommand_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
@@ -72,7 +72,7 @@ def test_json_output_is_stable(capsys: pytest.CaptureFixture[str]) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert list(payload) == JSON_KEYS
     assert payload["tool"] == "redos-hunt"
-    assert payload["version"] == "0.5.0"
+    assert payload["version"] == "0.6.0"
     assert payload["only_static"] is True
     assert payload["files_scanned"] == 18
     assert payload["summary"] == {
@@ -234,7 +234,7 @@ def test_sarif_output_is_valid(capsys: pytest.CaptureFixture[str]) -> None:
     (run,) = log["runs"]
     driver = run["tool"]["driver"]
     assert driver["name"] == "redos-hunt"
-    assert driver["version"] == "0.5.0"
+    assert driver["version"] == "0.6.0"
     assert driver["informationUri"].endswith("redos-hunt")
     rule_ids = [rule["id"] for rule in driver["rules"]]
     assert "backreference_in_loop" in rule_ids
@@ -290,10 +290,8 @@ def test_unsupported_constructs_are_reported(
     (tmp_path / "props.txt").write_text("\\p{L}+\n", encoding="utf-8")
     assert cli.main(["scan", str(tmp_path), "--only-static", "--format", "json"]) == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["findings"] == []
-    assert payload["summary"] == {"total": 0, "suspicious": 0, "confirmed": 0, "skipped": 3}
+    assert payload["summary"] == {"total": 1, "suspicious": 1, "confirmed": 0, "skipped": 2}
     assert [(item["file"], item["line"], item["reason"]) for item in payload["skipped"]] == [
-        ("flags.py", 2, "unsupported construct: inline flags"),
         ("lookbehind.py", 2, "unsupported construct: lookbehind"),
         ("props.txt", 1, "unsupported construct: unicode property"),
     ]
@@ -302,23 +300,23 @@ def test_unsupported_constructs_are_reported(
 def test_skipped_patterns_appear_in_text_output(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / "flags.py").write_text(
-        'import re\nP = re.compile(r"(?i)^(a+)+$")\n', encoding="utf-8"
+    (tmp_path / "lookbehind.py").write_text(
+        'import re\nP = re.compile(r"(?<=a)(a+)+b")\n', encoding="utf-8"
     )
     assert cli.main(["scan", str(tmp_path), "--only-static"]) == 0
     output = capsys.readouterr().out
-    assert "skip: flags.py:2 (unsupported construct: inline flags)" in output
+    assert "skip: lookbehind.py:2 (unsupported construct: lookbehind)" in output
     assert "1 files scanned, no findings, 1 skipped" in output
 
 
 def test_skipped_patterns_are_not_probed(tmp_path: Path) -> None:
     from redos_hunt.discover import scan_target
 
-    (tmp_path / "flags.txt").write_text("(?i)^(a+)+$\n", encoding="utf-8")
+    (tmp_path / "lookbehind.txt").write_text("(?<=a)(a+)+b\n", encoding="utf-8")
     report = scan_target(str(tmp_path))
     assert report.findings == []
     assert report.skipped[0].line == 1
-    assert report.skipped[0].pattern == "(?i)^(a+)+$"
+    assert report.skipped[0].pattern == "(?<=a)(a+)+b"
 
 
 def test_module_entry_point() -> None:
@@ -329,7 +327,7 @@ def test_module_entry_point() -> None:
         check=False,
     )
     assert completed.returncode == 0
-    assert "redos-hunt 0.5.0" in completed.stdout
+    assert "redos-hunt 0.6.0" in completed.stdout
     assert completed.stderr == ""
 
 

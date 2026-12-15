@@ -198,6 +198,13 @@ class _Parser:
             raise RegexParseError("trailing backslash")
         ch = self._src[self._pos]
         self._pos += 1
+        if ch in "pP" and self._peek() == "{":
+            start = self._pos
+            end = self._src.find("}", self._pos)
+            if end < 0:
+                raise RegexParseError("unterminated unicode property")
+            self._pos = end + 1
+            return Node(CLASS, value="\\" + ch + self._src[start : self._pos])
         if ch in "wdsWDS":
             return Node(CLASS, value="\\" + ch)
         if ch in "bBAZz":

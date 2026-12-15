@@ -136,7 +136,7 @@ JSON:
 {
   "schema_version": 1,
   "tool": "redos-hunt",
-  "version": "0.4.0",
+  "version": "0.6.0",
   "root": "tests/samples/vuln_backref.js",
   "only_static": true,
   "files_scanned": 1,
@@ -307,8 +307,8 @@ The constructs are:
 | Construct | Example | Reason text |
 | --- | --- | --- |
 | Lookbehind | `(?<=a)b`, `(?<!a)b` | `unsupported construct: lookbehind` |
-| Unicode property | `\p{L}+`, `\P{N}` | `unsupported construct: unicode property` |
-| Inline flags | `(?i)abc`, `(?i:abc)` | `unsupported construct: inline flags` |
+
+
 | Atomic group | `(?>a+)` | `unsupported construct: atomic group` |
 | Invalid regex | `(a` | `invalid regex` |
 
@@ -403,9 +403,10 @@ symbols:
   leaves it `suspicious`. That is why the timing step exists.
 - **Bounded nesting is a warning, not a proof.** `(?:a{0,5}){0,5}` does a bounded
   amount of work, so it stays `suspicious` even when reported.
-- **Skipped patterns are not judged.** Lookbehind, `\p{...}`, inline
-  flags and atomic groups are listed with a reason instead of analysed. A dangerous
-  pattern that uses `(?i)` is not reported as a finding. Patterns that do not
+- **Skipped patterns are not judged.** Lookbehind and atomic groups are listed with
+  a reason instead of analysed. Inline flags (`(?i)`, `(?i:...)`) are now analysed
+  like any other pattern, because they do not change catastrophic backtracking. Unicode properties (`\p{...}`, `\P{...}`) are now
+  analysed like any other character class. Patterns that do not
   compile as Python regular expressions are listed as `invalid regex` and are
   not analysed either.
 - **The timing step uses Python `re`.** It measures the semantics of the Python

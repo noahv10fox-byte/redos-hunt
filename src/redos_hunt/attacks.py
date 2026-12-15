@@ -21,6 +21,8 @@ def _collect_literals(node: Node, out: set[str]) -> None:
 
 
 def _class_chars(raw: str) -> set[str]:
+    if raw.startswith("\\p") or raw.startswith("\\P"):
+        return set()
     body = raw[1:-1]
     if body.startswith("^"):
         return set()
